@@ -109,7 +109,7 @@ def step(msg):
 def get_instaface_weights():
     if all((PRE / f).exists() for f in OWN):
         return
-    step(f"InstaFace weights (7.5 GB) from huggingface.co/{WEIGHTS_REPO}")
+    step(f"InstaFace weights (6.8 GB) from huggingface.co/{WEIGHTS_REPO}")
     from huggingface_hub import login, snapshot_download
     from huggingface_hub.utils import HfHubHTTPError, RepositoryNotFoundError
     token = os.environ.get("HF_TOKEN")
