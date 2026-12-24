@@ -35,7 +35,7 @@ Needs Linux, an NVIDIA GPU with 24 GB or more, [conda](https://github.com/conda-
    ```
    or, without a notebook, `bash run_demo.sh cli` writes example edits to `runs/demo/`.
 
-Paper: *InstaFace: Identity-Preserving Facial Editing with Single Image Inference*, FG 2026 ([arXiv:2502.20577](https://arxiv.org/abs/2502.20577)). Project page: <https://arnobanu.github.io/InstaFace/>
+Paper: *InstaFace: Identity-Preserving Facial Editing with Single Image Inference*, FG 2026 ([IEEE Xplore](https://ieeexplore.ieee.org/document/11556929), [arXiv:2502.20577](https://arxiv.org/abs/2502.20577)). Project page: <https://arnobanu.github.io/InstaFace/>
 
 ---
 
@@ -189,6 +189,7 @@ Downloaded components keep their own licences: DECA via [DiffusionRig](https://g
   title     = {InstaFace: Identity-Preserving Facial Editing with Single Image Inference},
   author    = {Khan, MD Wahiduzzaman and Jia, Mingshan and Zhang, Xiaolin and Yu, En and Shan, Caifeng and Musial-Gabrys, Kaska},
   booktitle = {Proceedings of the IEEE International Conference on Automatic Face and Gesture Recognition (FG)},
-  year      = {2026}
+  year      = {2026},
+  doi       = {10.1109/FG67764.2026.11556929}
 }
 ```
