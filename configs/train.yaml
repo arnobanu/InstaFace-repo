@@ -1,0 +1,57 @@
+# Stage 1 training (released weights: 2 GPUs x batch 6, 55k steps). Paths relative to the repo root.
+
+data:
+  train_bs: 6                 # per GPU
+  width: 256
+  height: 256
+  data_dir: "data/ffhq_instaface"   # from scripts/prepare_data.py
+
+solver:
+  gradient_accumulation_steps: 1
+  mixed_precision: 'fp16'
+  enable_xformers_memory_efficient_attention: False
+  gradient_checkpointing: False
+  max_train_steps: 120000
+  max_grad_norm: 1.0
+  learning_rate: 1.0e-5
+  scale_lr: False
+  lr_warmup_steps: 1
+  lr_scheduler: 'constant'
+  use_8bit_adam: False
+  adam_beta1: 0.9
+  adam_beta2: 0.999
+  adam_weight_decay: 1.0e-2
+  adam_epsilon: 1.0e-8
+
+val:
+  validation_steps: 100
+  source_image: "examples/source_1.png"
+  target_image: "examples/target_smile.png"
+  meanshape: ""
+
+noise_scheduler_kwargs:
+  num_train_timesteps: 1000
+  beta_start: 0.00085
+  beta_end: 0.012
+  beta_schedule: "scaled_linear"
+  steps_offset: 1
+  clip_sample: false
+
+base_model_path: 'pretrained/sd-image-variations-diffusers'      # SD image-variations weights (Lambda Labs), only to start Stage 1 training
+vae_model_path: 'stabilityai/sd-vae-ft-mse'
+image_encoder_path: 'openai/clip-vit-large-patch14'
+face_app_root: 'pretrained/antelopev2'
+ckpt_dir: ''                                         # e.g. pretrained/instaface
+
+weight_dtype: 'fp16'
+uncond_ratio: 0.1
+noise_offset: 0.05
+snr_gamma: 5.0
+enable_zero_snr: True
+seed: 12580
+resume_from_checkpoint: ''
+checkpointing_steps: 1000
+checkpoints_total_limit: 3
+exp_name: 'stage1'
+output_dir: 'runs/train/YYYY-MM-DD_instaface'        # new folder per run
+num_workers: 4

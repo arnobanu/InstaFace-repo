@@ -1,0 +1,25 @@
+# data, runs and model files never go into git
+data
+data/
+runs
+runs/
+pretrained
+pretrained/
+outputs/
+mlruns/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.onnx
+*.tar
+*.npz
+*.pkl
+*.log
+# python / notebooks
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.egg-info/
+.env
