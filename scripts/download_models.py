@@ -22,7 +22,11 @@ PRE = ROOT / "pretrained"
 
 WEIGHTS_REPO = os.environ.get("INSTAFACE_WEIGHTS_REPO", "arnobk511/instaface")
 DECA_GITHUB = "https://github.com/yfeng95/DECA/raw/master/data/"
-DECA_PUBLIC = ["head_template.obj", "landmark_embedding.npy", "fixed_displacement_256.npy", "uv_face_eye_mask.png"]
+DECA_PUBLIC = ["head_template.obj", "landmark_embedding.npy", "fixed_displacement_256.npy", "uv_face_eye_mask.png",
+               "mean_texture.jpg", "texture_data_256.npy", "uv_face_mask.png"]
+DECA_CODE_COMMIT = "92324f7582ef316b07870e9d9dcbcdd01cc4d77c"  # adobe-research/diffusion-rig (DECA with InstaFace's changes)
+DECA_CODE_URL = f"https://github.com/adobe-research/diffusion-rig/archive/{DECA_CODE_COMMIT}.zip"
+THIRD = ROOT / "third_party" / "diffusion-rig"
 DECA_MODEL_GDRIVE_ID = "1rp8kdyLPvErw2dTmqtjISRVvQLj6Yzje"
 ANTELOPE_URL = "https://github.com/deepinsight/insightface/releases/download/v0.7/antelopev2.zip"
 FLAME_URL = "https://download.is.tue.mpg.de/download.php?domain=flame&sfile={}&resume=1"
@@ -39,6 +43,9 @@ SHA256 = {  # expected checksums of the downloaded files (FLAME files are checke
     "deca/fixed_displacement_256.npy": "296d01113d67bdaace6f6fe741f7d855e58dc0707f0bb113758520ffa5d8cb93",
     "deca/head_template.obj": "dd5bfbce75adb99b1963f43bca7ec3557bd4a7321f8fc515f4100599e80d99f2",
     "deca/landmark_embedding.npy": "8095348eeafce5a02f6bd8765146307f9567a3f03b316d788a2e47336d667954",
+    "deca/mean_texture.jpg": "34364c02dec9dfb30580d1575b375553c6cd8d5da5caa6ac5a611ce65b91f529",
+    "deca/texture_data_256.npy": "8563919927a2bc2ea7343d0ceef35254105d21a1947f00e5ca39e01d6ed1f9f1",
+    "deca/uv_face_mask.png": "bbf570444e3dddcdc54eaab7eeece97fe87d61cc3761e2c8b22ef495905e56fa",
     "deca/uv_face_eye_mask.png": "a5069d8ffaf020008ae92d5062c4e98600f723aac4eb869731f190e4630467b5",
     "instaface/denoising_unet.pth": "11f3f8f4120c425a22a825993a1a50d18b88f3a7bd4d109a642dabb9127581f1",
     "instaface/image_proj_model.pth": "a4408861830f87cb5e92dc17e1eb129204a3f30de18c2e022e0d5d7700041d23",
@@ -117,6 +124,21 @@ def get_instaface_weights():
             print(HF_HELP)
             token = getpass.getpass("Hugging Face token: ").strip()
             login(token=token, add_to_git_credential=False)  # remembered for next runs
+
+
+def get_deca_code():
+    if (THIRD / "decalib" / "deca.py").exists():
+        return
+    step("DECA code (DiffusionRig, pinned commit)")
+    with urllib.request.urlopen(DECA_CODE_URL) as r:
+        z = zipfile.ZipFile(io.BytesIO(r.read()))
+    for n in z.namelist():
+        rel = n.split("/", 1)[1] if "/" in n else ""
+        if (rel.startswith("decalib/") or rel == "LICENSE.md") and not n.endswith("/"):
+            out = THIRD / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(n) as f, open(out, "wb") as o:
+                shutil.copyfileobj(f, o)
 
 
 def get_deca():
@@ -207,6 +229,8 @@ def get_flame(args):
 
 def check():
     missing = [f for f in REQUIRED if not (PRE / f).exists()]
+    if not (THIRD / "decalib" / "deca.py").exists():
+        missing.append("third_party/diffusion-rig/decalib")
     if missing:
         print("\nMissing files:\n  " + "\n  ".join(f"pretrained/{m}" for m in missing))
         return False
@@ -227,6 +251,7 @@ def main():
     PRE.mkdir(exist_ok=True)
     get_instaface_weights()
     get_antelopev2()
+    get_deca_code()
     get_deca()
     get_hub_models()
     get_face_alignment()

@@ -39,8 +39,12 @@ def light_render_error(deca, normals, mask, light_a, light_b):
 
 def face_normals(deca, code):
     """Normals and face mask of the DECA face for `code` (at DECA's 224 px)."""
-    opdict = deca.decode(code, render_orig=False, return_vis=False)
-    return opdict["normal_images"], opdict["alpha_images"]
+    from decalib.utils import util  # importable once DECA is loaded (instaface.deca)
+    verts, _, _ = deca.flame(shape_params=code["shape"], expression_params=code["exp"], pose_params=code["pose"])
+    trans = util.batch_orth_proj(verts, code["cam"])
+    trans[:, :, 1:] = -trans[:, :, 1:]
+    ops = deca.render(verts, trans, deca.flametex(code["tex"]), code["light"])
+    return ops["normal_images"], ops["alpha_images"]
 
 
 @torch.no_grad()

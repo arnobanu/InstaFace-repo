@@ -43,9 +43,7 @@ from instaface.pipelines.pipeline_instaface import InstaFacePipeline
 from instaface.models.diffusion.instaface_model import InstaFaceModel
 from instaface.dataset import load_data
 
-from instaface.models.decalib.deca import DECA
-from instaface.models.decalib.utils.config import cfg as deca_cfg
-from instaface.models.decalib.datasets import datasets as deca_dataset
+from instaface.deca import load_deca, test_data
 import pickle
 import shutil
 import itertools
@@ -132,11 +130,7 @@ def compute_snr(noise_scheduler, timesteps):
 
 def create_inter_data(dataset, modes, meanshape_path=""):
 
-    # Build DECA
-    deca_cfg.model.use_tex = True
-    deca_cfg.model.tex_type = "FLAME"
-    deca_cfg.rasterizer_type = "pytorch3d"
-    deca = DECA(config=deca_cfg)
+    deca = load_deca(os.path.join(REPO_ROOT, "pretrained", "deca"))
 
     meanshape = None
     if os.path.exists(meanshape_path):
@@ -209,7 +203,7 @@ def create_inter_data(dataset, modes, meanshape_path=""):
             batch["albedo"] = opdict["albedo_images"].detach()
             batch["mode"] = mode
             batch["origin_rendered"] = origin_rendered
-            batch["pil_image"] = dataset[0]["pil_image"]
+            batch["pil_image"] = Image.open(dataset.imagepath_list[0])
             batch['mode'] = mode
             yield batch
 
@@ -255,7 +249,8 @@ def log_validation(
         return
 
 
-    dataset = deca_dataset.TestData(imagepath_list, iscrop=True, size=256)
+    dataset = test_data(size=256)
+    dataset.imagepath_list = imagepath_list
 
     modes = ["pose", "exp", "light"]
 

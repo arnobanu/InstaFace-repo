@@ -25,7 +25,7 @@ Edit the **head pose**, **facial expression** or **lighting** of a portrait whil
 Needs Linux, an NVIDIA GPU with 24 GB or more, [conda](https://github.com/conda-forge/miniforge#install) and about 20 GB of disk.
 
 1. Create a free FLAME account at <https://flame.is.tue.mpg.de/register.php>, confirm the e-mail, log in once and accept the licence.
-2. Install (creates the environment and downloads all model files; asks once for the FLAME e-mail and password and for the Hugging Face access token you received):
+2. Install (creates the environment and downloads all model files; asks once for the FLAME e-mail and password):
    ```bash
    bash install.sh
    ```
@@ -35,7 +35,7 @@ Needs Linux, an NVIDIA GPU with 24 GB or more, [conda](https://github.com/conda-
    ```
    or, without a notebook, `bash run_demo.sh cli` writes example edits to `runs/demo/`.
 
-Paper: *InstaFace: Identity-Preserving Facial Editing with Single Image Inference* (FG 2026 submission). Project page: <https://arnobanu.github.io/InstaFace/>
+Paper: *InstaFace: Identity-Preserving Facial Editing with Single Image Inference*, FG 2026 ([arXiv:2502.20577](https://arxiv.org/abs/2502.20577)). Project page: <https://arnobanu.github.io/InstaFace/>
 
 ---
 
@@ -70,7 +70,8 @@ $$\hat v = v_\varnothing + s\,(v_c - v_\varnothing).$$
 
 | folder | source |
 |---|---|
-| `instaface/`, `adjustment_modules/` | InstaFace weights, private Hugging Face repository (6.8 GB; access token from the authors) |
+| `instaface/`, `adjustment_modules/` | InstaFace weights, [huggingface.co/arnobk511/instaface](https://huggingface.co/arnobk511/instaface) (6.8 GB) |
+| `third_party/diffusion-rig/decalib` | DECA code from [DiffusionRig](https://github.com/adobe-research/diffusion-rig) (pinned commit) |
 | `antelopev2/` | InsightFace release |
 | `openai/clip-vit-large-patch14` | Hugging Face (CLIP image encoder) |
 | `deca/deca_model.tar` and DECA data files | DECA project |
@@ -163,7 +164,7 @@ instaface/rigging.py             DECA re-inference metrics, 3D-MRD loss terms
 instaface/showcase.py            grids, parameter sweeps, GIF animations
 instaface/pipelines/             diffusion sampling pipeline
 instaface/models/diffusion/      Guidance / Diffusion Networks, identity mixer (adapted from AnimateAnyone and Champ)
-instaface/models/decalib/        DECA + FLAME + renderer
+instaface/deca.py                DECA setup (DECA code is downloaded into third_party/)
 instaface/align.py               FFHQ alignment (face_alignment landmarks, no dlib)
 scripts/edit_portrait.py         edit from the command line
 scripts/download_models.py       download and check all model files
@@ -176,6 +177,18 @@ notebooks/gallery.ipynb          eleven people, isolated edits, animations
 examples/                        example portraits (research use only) and result images
 ```
 
-## Acknowledgements and licences
+## Licence
 
-This code builds on [AnimateAnyone](https://github.com/HumanAIGC/AnimateAnyone), [Champ](https://github.com/fudan-generative-vision/champ), [DiffusionRig](https://github.com/adobe-research/diffusion-rig), [DECA](https://github.com/yfeng95/DECA) (MPI licence, non-commercial), [FLAME](https://flame.is.tue.mpg.de), [InsightFace](https://github.com/deepinsight/insightface) (antelopev2 models, non-commercial research), Stable Diffusion image variations (Lambda Labs) and `sd-vae-ft-mse` (Stability AI). The example portraits come from public face datasets and are for research demos only. Use is limited to non-commercial research.
+Code: [CC BY-NC 4.0](LICENSE), non-commercial use only. `instaface/models/diffusion/` is adapted from [AnimateAnyone](https://github.com/MooreThreads/Moore-AnimateAnyone), [Champ](https://github.com/fudan-generative-vision/champ) and [diffusers](https://github.com/huggingface/diffusers) (notices in `LICENSE`).
+Downloaded components keep their own licences: DECA via [DiffusionRig](https://github.com/adobe-research/diffusion-rig) (non-commercial research), [FLAME](https://flame.is.tue.mpg.de) (registration required), [InsightFace antelopev2](https://github.com/deepinsight/insightface) (non-commercial research), [CLIP](https://huggingface.co/openai/clip-vit-large-patch14) and [sd-vae-ft-mse](https://huggingface.co/stabilityai/sd-vae-ft-mse). The example portraits come from public face datasets and are for research demos only.
+
+## Citation
+
+```bibtex
+@inproceedings{khan2026instaface,
+  title     = {InstaFace: Identity-Preserving Facial Editing with Single Image Inference},
+  author    = {Khan, MD Wahiduzzaman and Jia, Mingshan and Zhang, Xiaolin and Yu, En and Shan, Caifeng and Musial-Gabrys, Kaska},
+  booktitle = {Proceedings of the IEEE International Conference on Automatic Face and Gesture Recognition (FG)},
+  year      = {2026}
+}
+```

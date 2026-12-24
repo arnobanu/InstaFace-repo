@@ -92,7 +92,6 @@ class InstaFaceEditor:
         self.use_adjustment = use_adjustment
         self.adjust_parts = tuple(adjust_parts)
         self.quiet = quiet
-        os.environ.setdefault("INSTAFACE_DECA_DIR", str(self.pretrained_dir / "deca"))
 
         with _quiet(quiet):
             if quiet:
@@ -157,18 +156,9 @@ class InstaFaceEditor:
         self.face_app = face_app
 
     def _load_deca(self):
-        from instaface.models.decalib.datasets.datasets import TestData
-        from instaface.models.decalib.deca import DECA
-        from instaface.models.decalib.utils.config import cfg as deca_cfg
-
-        cfg = deca_cfg.clone()
-        cfg.model.extract_tex = True
-        cfg.model.use_tex = True
-        cfg.model.tex_type = "FLAME"
-        cfg.rasterizer_type = "pytorch3d"
-        self.deca = DECA(config=cfg, device=self.device)
-        self._testdata = TestData([], iscrop=True, size=256)
-        torch.backends.cudnn.benchmark = False
+        from instaface.deca import load_deca, test_data
+        self.deca = load_deca(self.pretrained_dir / "deca", self.device)
+        self._testdata = test_data(size=256)
 
     V1_ADJUSTMENT_FILES = {"pose": "checkpoint_pose_epoch1_batch1647.pth",
                                "exp": "checkpoint_exp_epoch1_batch2958.pth",
@@ -329,6 +319,7 @@ class InstaFaceEditor:
     def _load_item(self, path: Union[str, Path]) -> dict:
         self._testdata.imagepath_list = [str(path)]
         item = self._testdata[0]
+        item["pil_image"] = Image.open(path)
         # face_alignment turns cudnn.benchmark on, which wastes GPU memory
         torch.backends.cudnn.benchmark = False
         return item

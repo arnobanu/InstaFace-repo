@@ -1,260 +1,105 @@
-import os, sys
-from tqdm import tqdm
-import torch as th
+"""Stage 1 data: DECA maps (albedo, normal, render) and ArcFace embeddings for a folder of aligned faces.
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, REPO_ROOT)
-ANTELOPE_ROOT = os.path.join(REPO_ROOT, "pretrained", "antelopev2")
-from instaface.models.decalib.deca import DECA
-from instaface.models.decalib.datasets import datasets
-from instaface.models.decalib.utils.config import cfg as deca_cfg
-
-import pickle
-from torch.utils.data import DataLoader
-import lmdb
-from PIL import Image
-from io import BytesIO
-import pickle
+    python scripts/prepare_data.py --data_dir ffhq_aligned_256/ --output_dir data/ffhq_instaface
+"""
 import argparse
-from instaface.utils import (
-    add_dict_to_argparser,
-)
-import torch
-import logging
-import time
-from insightface.app import FaceAnalysis
-import numpy as np
+import os
+import pickle
+import sys
+from pathlib import Path
+
 import cv2
+import numpy as np
+import torch
+from insightface.app import FaceAnalysis
+from PIL import Image
+from torch.utils.data import DataLoader
 from torchvision.utils import save_image
+from tqdm import tqdm
 
-logging.basicConfig(level=logging.INFO,
-                    format='%(asctime)s - %(levelname)s - %(message)s',
-                    handlers=[
-                        logging.StreamHandler()
-                    ])
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+from instaface.deca import load_deca, test_data  # noqa: E402
 
-
-def resize_img(input_image, max_side=1280, min_side=1024, size=None, 
-               pad_to_max_side=False, mode=Image.BILINEAR, base_pixel_number=64):
-
-    w, h = input_image.size
-    if size is not None:
-        w_resize_new, h_resize_new = size
-    else:
-        ratio = min_side / min(h, w)
-        w, h = round(ratio*w), round(ratio*h)
-        ratio = max_side / max(h, w)
-        input_image = input_image.resize([round(ratio*w), round(ratio*h)], mode)
-        w_resize_new = (round(ratio * w) // base_pixel_number) * base_pixel_number
-        h_resize_new = (round(ratio * h) // base_pixel_number) * base_pixel_number
-    input_image = input_image.resize([w_resize_new, h_resize_new], mode)
-
-    if pad_to_max_side:
-        res = np.ones([max_side, max_side, 3], dtype=np.uint8) * 255
-        offset_x = (max_side - w_resize_new) // 2
-        offset_y = (max_side - h_resize_new) // 2
-        res[offset_y:offset_y+h_resize_new, offset_x:offset_x+w_resize_new] = np.array(input_image)
-        input_image = Image.fromarray(res)
-    return input_image
+PRE = REPO_ROOT / "pretrained"
 
 
-def process_image(image, app, h, w):
+def face_app(size):
+    app = FaceAnalysis(name="antelopev2", root=str(PRE / "antelopev2"), providers=["CPUExecutionProvider"],
+                       allowed_modules=["detection", "recognition"])
+    app.prepare(ctx_id=0, det_size=(size, size))
+    return app
 
-    face_image = resize_img(image)
-    continue_flag = False
 
-    while True:
-        face_info = app.get(cv2.cvtColor(np.array(face_image), cv2.COLOR_RGB2BGR))
+def resize_for_detection(img, max_side=1280, min_side=1024, base=64):
+    w, h = img.size
+    r = min_side / min(h, w)
+    w, h = round(r * w), round(r * h)
+    r = max_side / max(h, w)
+    img = img.resize([round(r * w), round(r * h)], Image.BILINEAR)
+    return img.resize([(round(r * w) // base) * base, (round(r * h) // base) * base], Image.BILINEAR)
 
-        if face_info != []:
-            face_info = sorted(face_info, key=lambda x:(x['bbox'][2]-x['bbox'][0])*(x['bbox'][3]-x['bbox'][1]))[-1] # only use the maximum face
-            face_emb = face_info['embedding']
-            break
-        elif h>0 and w>0:
-            # no face found: retry with a smaller detection size (multiple of 32)
-            h -= 32
-            w -= 32
-            app = FaceAnalysis(name='antelopev2', root=ANTELOPE_ROOT, providers=['CPUExecutionProvider'], allowed_modules=['detection', 'recognition'])
-            app.prepare(ctx_id=0, det_size=(h, w))
-        else:
-            print("The model could not detect anything")
-            face_emb = None
-            continue_flag = True
 
-    return face_emb, continue_flag
+def face_embedding(img, app, size=512):
+    """ArcFace embedding of the largest face; retries with smaller detection sizes."""
+    arr = cv2.cvtColor(np.array(resize_for_detection(img)), cv2.COLOR_RGB2BGR)
+    while size > 0:
+        faces = app.get(arr)
+        if faces:
+            return max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])).embedding
+        size -= 32
+        app = face_app(size)
+    return None
+
 
 def main():
-    args = create_argparser().parse_args()
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--data_dir", required=True)
+    p.add_argument("--output_dir", required=True)
+    p.add_argument("--image_size", type=int, default=256)
+    p.add_argument("--batch_size", type=int, default=8)
+    p.add_argument("--use_meanshape", action="store_true")
+    a = p.parse_args()
 
-    h = 512
-    w = 512
+    out = Path(a.output_dir)
+    dirs = {k: out / k for k in ("images", "albedos", "normals", "renders", "face_embs")}
+    for d in dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
 
-    app = FaceAnalysis(name='antelopev2', root=ANTELOPE_ROOT, providers=['CPUExecutionProvider'], allowed_modules=['detection', 'recognition'])
-    app.prepare(ctx_id=0, det_size=(h, w))
+    app = face_app(512)
+    deca = load_deca(PRE / "deca")
+    data = test_data(size=a.image_size)
+    data.imagepath_list = sorted(str(f) for f in Path(a.data_dir).iterdir()
+                                 if f.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"})
+    loader = DataLoader(data, batch_size=a.batch_size)
 
-    # Build DECA
-    deca_cfg.model.extract_tex = True
-    deca_cfg.model.use_tex = True
-    deca_cfg.model.tex_type = "FLAME"
-    deca = DECA(config=deca_cfg, device="cuda")
-
-    # Create Dataset
-    dataset_root = args.data_dir
-    testdata = datasets.TestData(
-        dataset_root, iscrop=True, size=args.image_size, sort=True
-    )
-    batch_size = args.batch_size
-    loader = DataLoader(testdata, batch_size=batch_size)
-
-    output_dir = args.output_dir
-    os.makedirs(output_dir, exist_ok=True)
-
-    if args.use_meanshape:
-        shapes = []
-        for td in testdata:
-            img = td["image"].to("cuda").unsqueeze(0)
-            code = deca.encode(img)
-            shapes.append(code["shape"].detach())
-        mean_shape = th.mean(th.cat(shapes, dim=0), dim=0, keepdim=True)
-
-        with open(os.path.join(output_dir, "mean_shape.pkl"), "wb") as f:
+    mean_shape = None
+    if a.use_meanshape:
+        with torch.no_grad():
+            shapes = [deca.encode(d["image"].cuda()[None])["shape"] for d in data]
+        mean_shape = torch.cat(shapes).mean(0, keepdim=True)
+        with open(out / "mean_shape.pkl", "wb") as f:
             pickle.dump(mean_shape, f)
 
-    os.makedirs(output_dir, exist_ok=True)
-    images_path = os.path.join(output_dir, "images")
-    albedo_path = os.path.join(output_dir, "albedos")
-    normal_path = os.path.join(output_dir, "normals")
-    rendered_path = os.path.join(output_dir, "renders")
-    face_emb_path = os.path.join(output_dir, "face_embs")
-    landmarks2d_path = os.path.join(output_dir, "landmarks_2d")
-    landmarks3d_path = os.path.join(output_dir, "landmarks_3d")
-    depths_path = os.path.join(output_dir, "depths")
-    uv_texture_path = os.path.join(output_dir, "uv_texture")
-    shape_images_path = os.path.join(output_dir, "shape_images")
-    shape_detail_images_path = os.path.join(output_dir, "shape_detail_images")
-
-    all_paths = [images_path, albedo_path, normal_path, rendered_path,
-                face_emb_path,
-                landmarks2d_path, landmarks3d_path, depths_path, uv_texture_path, shape_images_path, shape_detail_images_path]
-
-    for path in all_paths:
-        os.makedirs(path, exist_ok=True)
-
-
-    total = 0
-    for batch_id, data in enumerate(tqdm(loader)):
-
-        with th.no_grad():
-            inp = data["image"].to("cuda")
-            codedict = deca.encode(inp)
-            tform = data["tform"]
-            tform = th.inverse(tform).transpose(1, 2).to("cuda")
-            original_image = data["original_image"].to("cuda")
-
-            if args.use_meanshape:
-                codedict["shape"] = mean_shape.repeat(inp.shape[0], 1)
-
-            opdict, visdict = deca.decode(
-                codedict,
-                render_orig=True,
-                original_image=original_image,
-                tform=tform,
-            )
-
-            depth_image = deca.render.render_depth(visdict['trans_verts']).repeat(1,3,1,1)
-            visdict['depth_images'] = depth_image
-            opdict["inputs"] = original_image
-
-            for item_id in range(inp.shape[0]):
-                i = batch_id * batch_size + item_id
-
-                image = (
-                    (original_image[item_id].detach().cpu().numpy() * 255)
-                    .astype("uint8")
-                    .transpose((1, 2, 0))
-                )
-                image = Image.fromarray(image)
-
-                albedo_key = f"albedo_{str(i).zfill(6)}".encode("utf-8")
-                albedo_image_path = os.path.join(albedo_path, str(albedo_key)[2:-1]+'.png')
-                albedo_val = opdict["albedo_images"][item_id].detach().cpu()
-                save_image(albedo_val, albedo_image_path)
-                
-
-                normal_key = f"normal_{str(i).zfill(6)}".encode("utf-8")
-                normal_image_path = os.path.join(normal_path, str(normal_key)[2:-1]+'.png')
-                normal_val = opdict["normal_images"][item_id].detach().cpu()
-                save_image(normal_val, normal_image_path)
-
-                rendered_key = f"rendered_{str(i).zfill(6)}".encode("utf-8")
-                rendered_image_path = os.path.join(rendered_path, str(rendered_key)[2:-1]+'.png')
-                rendered_val = opdict["rendered_images"][item_id].detach().cpu()
-                save_image(rendered_val, rendered_image_path)
-
-                uv_texture_key = f"uv_texture_{str(i).zfill(6)}".encode("utf-8")
-                uv_texture_image_path = os.path.join(uv_texture_path, str(uv_texture_key)[2:-1]+'.png')
-                uv_texture_val = opdict["uv_texture_gt"][item_id].detach().cpu()
-                save_image(uv_texture_val, uv_texture_image_path)
-
-                landmarks2d_key = f"landmarks2d_{str(i).zfill(6)}".encode("utf-8")
-                landmarks2d_image_path = os.path.join(landmarks2d_path, str(landmarks2d_key)[2:-1]+'.png')
-                landmarks2d_val = visdict["landmarks2d"][item_id].detach().cpu()
-                save_image(landmarks2d_val, landmarks2d_image_path)
-
-                landmarks3d_key = f"landmarks3d_{str(i).zfill(6)}".encode("utf-8")
-                landmarks3d_image_path = os.path.join(landmarks3d_path, str(landmarks3d_key)[2:-1]+'.png')
-                landmarks3d_val = visdict["landmarks3d"][item_id].detach().cpu()
-                save_image(landmarks3d_val, landmarks3d_image_path)
-
-
-                shape_key = f"shape_{str(i).zfill(6)}".encode("utf-8")
-                shape_image_path = os.path.join(shape_images_path, str(shape_key)[2:-1]+'.png')
-                shape_val = visdict["shape_images"][item_id].detach().cpu()
-                save_image(shape_val, shape_image_path)
-
-                shape_detail_key = f"shape_detail_{str(i).zfill(6)}".encode("utf-8")
-                shape_detail_image_path = os.path.join(shape_detail_images_path, str(shape_detail_key)[2:-1]+'.png')
-                shape_detail_val = visdict["shape_detail_images"][item_id].detach().cpu()
-                save_image(shape_detail_val, shape_detail_image_path)
-
-
-                depth_key = f"depth_{str(i).zfill(6)}".encode("utf-8")
-                depth_image_path = os.path.join(depths_path, str(depth_key)[2:-1]+'.png')
-                depth_val = visdict["depth_images"][item_id].detach().cpu()
-                save_image(depth_val, depth_image_path)
-
-
-                image_key = f"image_{str(i).zfill(6)}".encode("utf-8")
-                main_image_path = os.path.join(images_path, str(image_key)[2:-1]+'.png')
-                image.save(main_image_path, format="png", quality=100)
-
-                # Process the image
-                face_emb, continue_flag = process_image(image, app, h, w)
-
-                if continue_flag == True:
-                    print(f"Image {i} could not be processed")
-
-                face_emb_key = f"face_emb_{str(i).zfill(6)}".encode("utf-8")
-                face_path = os.path.join(face_emb_path, str(face_emb_key)[2:-1]+'.npy')
-                np.save(face_path, face_emb)
-
-
-            logging.info(f'Iteration {batch_id}: Operation complete')
-    
-    logging.info(f'folder build complete')
-
-
-def create_argparser():
-    defaults = dict(
-        data_dir="",
-        output_dir="",
-        image_size=256,
-        batch_size=8,
-        use_meanshape=False,
-    )
-    parser = argparse.ArgumentParser()
-    add_dict_to_argparser(parser, defaults)
-    return parser
+    for b, batch in enumerate(tqdm(loader)):
+        with torch.no_grad():
+            code = deca.encode(batch["image"].cuda())
+            if mean_shape is not None:
+                code["shape"] = mean_shape.repeat(batch["image"].shape[0], 1)
+            tform = torch.inverse(batch["tform"]).transpose(1, 2).cuda()
+            original = batch["original_image"].cuda()
+            op, _ = deca.decode(code, render_orig=True, original_image=original, tform=tform)
+        for j in range(original.shape[0]):
+            k = f"{b * a.batch_size + j:06d}"
+            save_image(op["albedo_images"][j].cpu(), dirs["albedos"] / f"albedo_{k}.png")
+            save_image(op["normal_images"][j].cpu(), dirs["normals"] / f"normal_{k}.png")
+            save_image(op["rendered_images"][j].cpu(), dirs["renders"] / f"rendered_{k}.png")
+            img = Image.fromarray((original[j].cpu().numpy() * 255).astype("uint8").transpose(1, 2, 0))
+            img.save(dirs["images"] / f"image_{k}.png")
+            emb = face_embedding(img, app)
+            if emb is None:
+                print(f"no face found in image {k}")
+            np.save(dirs["face_embs"] / f"face_emb_{k}.npy", emb)
 
 
 if __name__ == "__main__":
